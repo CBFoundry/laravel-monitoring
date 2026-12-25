@@ -1,0 +1,29 @@
+{
+    "name": "cbfoundry/laravel-monitoring",
+    "description": "Error reports without personal data, and scheduler and queue heartbeats, for Laravel apps on a self-hosted Sentry-compatible server and Uptime Kuma.",
+    "keywords": ["laravel", "monitoring", "sentry", "bugsink", "uptime-kuma", "privacy"],
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "guzzlehttp/guzzle": "^7.8",
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/contracts": "^12.0|^13.0",
+        "illuminate/database": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/queue": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "sentry/sentry": "^4.40",
+        "sentry/sentry-laravel": "^4.32"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.24",
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.5|^12.0"
+    },
+    "autoload": {"psr-4": {"CBFoundry\\Monitoring\\": "src/"}},
+    "autoload-dev": {"psr-4": {"CBFoundry\\Monitoring\\Tests\\": "tests/"}},
+    "extra": {"laravel": {"providers": ["CBFoundry\\Monitoring\\MonitoringServiceProvider"]}},
+    "scripts": {"test": "phpunit", "format": "pint"},
+    "config": {"sort-packages": true},
+    "minimum-stability": "stable"
+}
