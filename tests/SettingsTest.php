@@ -79,6 +79,25 @@ class SettingsTest extends TestCase
         rmdir($base);
     }
 
+    /** @param list<class-string> $order */
+    #[DataProvider('providerOrders')]
+    public function test_release_from_the_environment_wins_in_either_order(array $order): void
+    {
+        $_ENV['SENTRY_RELEASE'] = 'abc1234';
+        config(['sentry' => []]);
+
+        try {
+            foreach ($order as $provider) {
+                $instance = new $provider($this->app);
+                $instance->register();
+            }
+        } finally {
+            unset($_ENV['SENTRY_RELEASE']);
+        }
+
+        $this->assertSame('abc1234', config('sentry.release'));
+    }
+
     private function releaseAfterRegistering(?string $configured = null): ?string
     {
         config(['sentry.release' => $configured]);

@@ -91,7 +91,10 @@ class MonitoringServiceProvider extends ServiceProvider
             ],
         ];
 
-        return ['release' => ($app['release'] ?? null) ?: $this->release()] + $fixed + $app + $defaults;
+        // This provider usually registers before Sentry's, whose config file would read SENTRY_RELEASE, so read it here.
+        $fixed['release'] = ($app['release'] ?? null) ?: env('SENTRY_RELEASE') ?: $this->release();
+
+        return $fixed + $app + $defaults;
     }
 
     /** The deployed commit from a REVISION file written by the deploy, or the version in composer.json. */
