@@ -40,7 +40,8 @@ class HeartbeatTest extends TestCase
     {
         Http::fake();
 
-        new PingQueueHeartbeat()->handle();
+        $job = new PingQueueHeartbeat;
+        $job->handle();
 
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $request): bool => $request->url() === self::QUEUE);
@@ -53,7 +54,8 @@ class HeartbeatTest extends TestCase
         Queue::fake();
 
         $this->artisan('monitoring:heartbeat')->assertSuccessful();
-        new PingQueueHeartbeat()->handle();
+        $job = new PingQueueHeartbeat;
+        $job->handle();
 
         Http::assertNothingSent();
         Queue::assertNothingPushed();
@@ -65,7 +67,8 @@ class HeartbeatTest extends TestCase
         Queue::fake();
 
         $this->artisan('monitoring:heartbeat')->assertSuccessful();
-        new PingQueueHeartbeat()->handle();
+        $job = new PingQueueHeartbeat;
+        $job->handle();
 
         Queue::assertPushed(PingQueueHeartbeat::class, 1);
     }

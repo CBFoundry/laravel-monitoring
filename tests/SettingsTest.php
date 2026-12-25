@@ -35,7 +35,8 @@ class SettingsTest extends TestCase
             'before_send' => null, 'breadcrumbs' => ['sql_bindings' => true, 'logs' => true], 'tracing' => ['views' => true]]]);
 
         foreach ($order as $provider) {
-            (new $provider($this->app))->register();
+            $instance = new $provider($this->app);
+            $instance->register();
         }
 
         $this->assertSafe(config('sentry'));
@@ -81,7 +82,8 @@ class SettingsTest extends TestCase
     private function releaseAfterRegistering(?string $configured = null): ?string
     {
         config(['sentry.release' => $configured]);
-        (new MonitoringServiceProvider($this->app))->register();
+        $provider = new MonitoringServiceProvider($this->app);
+        $provider->register();
 
         return config('sentry.release');
     }
