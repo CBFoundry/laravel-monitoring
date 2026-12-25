@@ -13,6 +13,7 @@ use PDOException;
 use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\EventHint;
+use Sentry\Stacktrace;
 use Sentry\UserDataBag;
 use Throwable;
 
@@ -31,6 +32,9 @@ final class ScrubSentryEvent
     private const REPEATED = '[message withheld: it repeats a database or HTTP client error]';
 
     private const WITHHELD = '[message withheld]';
+
+    /** Text that database and HTTP client errors start with. Code can copy it without passing the original on. */
+    private const CARRIES_VALUES = ['SQLSTATE[', "Duplicate entry '", 'HTTP request returned status code'];
 
     /** Path segments this long are tokens, not names. */
     private const TOKEN_LENGTH = 20;
@@ -57,14 +61,24 @@ final class ScrubSentryEvent
             if ($safe !== null && $e->getMessage() !== '') {
                 $replacements[$e->getMessage()] = $safe;
             }
+            if ($e instanceof PDOException && filled($e->errorInfo[2] ?? null)) {
+                $replacements[(string) $e->errorInfo[2]] = self::sqlState($e);
+            }
         }
 
         foreach ($event->getExceptions() as $bag) {
-            $bag->setValue(self::cleanExceptionMessage($bag->getValue(), $replacements));
+            $bag->setValue(self::cleanMessage($bag->getValue(), $replacements));
 
-            foreach ($bag->getStacktrace()?->getFrames() ?? [] as $frame) {
-                $frame->setVars([]);
-            }
+            self::dropArguments($bag->getStacktrace());
+        }
+
+        self::dropArguments($event->getStacktrace());
+    }
+
+    private static function dropArguments(?Stacktrace $trace): void
+    {
+        foreach ($trace?->getFrames() ?? [] as $frame) {
+            $frame->setVars([]);
         }
     }
 
@@ -87,15 +101,13 @@ final class ScrubSentryEvent
     }
 
     /** @param array<string, string> $replacements the original message => what to send instead */
-    private static function cleanExceptionMessage(string $message, array $replacements): string
+    private static function cleanMessage(string $message, array $replacements = []): string
     {
-        if (! config('monitoring.send_messages', true)) {
-            return self::WITHHELD;
-        }
-
-        return $replacements[$message] ?? match (true) {
+        return match (true) {
+            ! config('monitoring.send_messages', true) => self::WITHHELD,
+            isset($replacements[$message]) => $replacements[$message],
             // A wrapper, such as Blade's ViewException, copies the original into its own message.
-            Str::contains($message, array_keys($replacements)) => self::REPEATED,
+            Str::contains($message, [...array_keys($replacements), ...self::CARRIES_VALUES]) => self::REPEATED,
             default => self::mask($message),
         };
     }
@@ -105,7 +117,7 @@ final class ScrubSentryEvent
         $message = $event->getMessageFormatted() ?? $event->getMessage();
 
         if ($message !== null) {
-            $event->setMessage(config('monitoring.send_messages', true) ? self::mask($message) : self::WITHHELD);
+            $event->setMessage(self::cleanMessage($message));
         }
     }
 
@@ -117,6 +129,11 @@ final class ScrubSentryEvent
                 'method' => $request['method'] ?? null,
                 'url' => self::cleanUrl((string) ($request['url'] ?? '')),
             ]);
+        }
+
+        // The route's pattern, or the raw path when no route matched.
+        if (($transaction = $event->getTransaction()) !== null) {
+            $event->setTransaction(self::cleanUrl($transaction, onlyWithDigits: true));
         }
 
         // The package reports no user without send_default_pii, so take the ID from the guard. hasUser() never queries.
@@ -144,11 +161,13 @@ final class ScrubSentryEvent
         ));
     }
 
-    private static function cleanUrl(string $url): string
+    /** @param bool $onlyWithDigits keep long segments that are words, as a route pattern has */
+    private static function cleanUrl(string $url, bool $onlyWithDigits = false): string
     {
-        $path = strtok($url, '?#');
+        $path = (string) strtok($url, '?#');
+        $token = '~(?<=/)'.($onlyWithDigits ? '(?=[^/]*\d)' : '').'[^/]{'.self::TOKEN_LENGTH.',}(?=/|$)~u';
 
-        return $path === false ? '' : self::replace('~(?<=/)[^/]{'.self::TOKEN_LENGTH.',}(?=/|$)~u', '[token]', self::maskEmail($path));
+        return self::mask(self::replace($token, '[token]', $path));
     }
 
     private static function mask(string $text): string
@@ -156,7 +175,10 @@ final class ScrubSentryEvent
         $text = self::maskEmail($text);
         $text = self::replace('/(?<!\d)(?:\+?63|0)[\s-]?9\d{2}[\s-]?\d{3}[\s-]?\d{4}(?!\d)/u', '[phone]', $text);
 
-        return self::replace('/\d{7,}/u', '[number]', $text);
+        // Seven or more digits, also when spaces, dashes or brackets split them. Dates and times are kept.
+        $date = '(?<!\d)\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?(?!\d)';
+
+        return self::replace("/{$date}(*SKIP)(*FAIL)|\\+?\\(?\\d(?:[ ()-]{0,2}\\d){6,}/u", '[number]', $text);
     }
 
     private static function maskEmail(string $text): string

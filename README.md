@@ -40,11 +40,11 @@ The heartbeat command is scheduled for you. You need a running scheduler, and a 
 
 | Part of a report | What is sent |
 |---|---|
-| Request | The method and the path. Path segments of 20 or more characters become `[token]`. No query string, body, cookies or headers. |
+| Request | The method and the path. Path segments of 20 or more characters become `[token]`, and numbers are masked as below. No query string, body, cookies or headers. |
 | User | The ID only |
 | Database errors | The SQLSTATE code and the SQL with placeholders. Laravel's own message contains the bound values. |
 | HTTP client errors | The status code. The original message contains part of the response. |
-| Other messages | Email addresses, Philippine mobile numbers and numbers of 7 or more digits are masked |
+| Other messages | Email addresses, Philippine mobile numbers and numbers of 7 or more digits are masked, also with spaces or dashes in them. Dates are kept. A message that copies the text of a database or HTTP client error is not sent. |
 | Stack trace | Files, lines and code, without function arguments |
 | Extra data and contexts | Only the operating system and the PHP version |
 
@@ -62,7 +62,8 @@ Also set `zend.exception_ignore_args = On` in `php.ini`, which keeps function ar
 
 The package fixes the Sentry options that affect personal data, and turns tracing off. They win over your own
 `config/sentry.php`, so a published file cannot undo them. Everything else in that file still works. Connection timeouts
-default to 1 second, and 2 seconds in total.
+default to 1 second, and 2 seconds in total. That is for each report: code that reports many errors in one request waits
+for each of them when the server does not answer.
 
 The release is the first of these that exists: `SENTRY_RELEASE`, a `REVISION` file in the project root, or `version` in
 `composer.json`. To record the commit, let your deploy run `git rev-parse --short HEAD > REVISION`.

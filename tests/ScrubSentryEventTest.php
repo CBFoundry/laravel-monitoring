@@ -14,6 +14,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\ViewException;
 use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Sentry\Breadcrumb;
 use Sentry\Event;
@@ -78,6 +79,44 @@ class ScrubSentryEventTest extends TestCase
         $this->assertSame(['HTTP client error: no connection', 'HTTP client error: no connection'], $this->messagesFor($laravel));
     }
 
+    public function test_copied_database_text_is_withheld_without_the_original(): void
+    {
+        $query = $this->failedInsert();
+
+        $this->assertNoPersonalData($this->messagesFor(new RuntimeException('Import failed: '.$query->getMessage())));
+        $this->assertNoPersonalData($this->messagesFor(new RuntimeException('Import failed: '.$query->errorInfo[2], 0, $query)));
+
+        $event = Event::createEvent();
+        $event->setMessage('Import failed: '.$query->getMessage());
+        $this->assertNoPersonalData([(string) ScrubSentryEvent::beforeSend($event, null)?->getMessage()]);
+    }
+
+    public function test_copied_http_client_text_is_withheld_without_the_original(): void
+    {
+        $error = new RequestException(new Response(new PsrResponse(422, [], '{"name":"'.self::NAME.'"}')));
+
+        $this->assertNoPersonalData($this->messagesFor(new RuntimeException('Sync failed: '.$error->getMessage())));
+    }
+
+    #[DataProvider('longNumbers')]
+    public function test_long_numbers_with_separators_are_masked(string $number): void
+    {
+        $this->assertSame(['Ref [number] failed'], $this->messagesFor(new RuntimeException("Ref {$number} failed")));
+    }
+
+    /** @return list<array{string}> */
+    public static function longNumbers(): array
+    {
+        return [['123456789'], ['4111 1111 1111 1111'], ['123-456-789-000'], ['(02) 8123 4567'], ['+1 415 555 0100']];
+    }
+
+    public function test_dates_and_short_numbers_stay(): void
+    {
+        $message = 'Job 4521 of 2026-12-25 17:22:00 ran 3 times on 2026-12-24, from 10.0.0.12';
+
+        $this->assertSame([$message], $this->messagesFor(new RuntimeException($message)));
+    }
+
     public function test_other_messages_are_masked(): void
     {
         $error = new RuntimeException('Mail to juan@example.com, 0917 123 4567, ref 123456789 failed');
@@ -113,6 +152,32 @@ class ScrubSentryEventTest extends TestCase
             ['method' => 'POST', 'url' => 'https://app.test/reset-password/[token]'],
             ScrubSentryEvent::beforeSend($event, null)?->getRequest(),
         );
+    }
+
+    public function test_numbers_in_the_path_are_masked(): void
+    {
+        $event = Event::createEvent();
+        $event->setRequest(['method' => 'GET', 'url' => 'https://app.test/customers/09171234567/orders/12']);
+
+        $this->assertSame('https://app.test/customers/[phone]/orders/12', ScrubSentryEvent::beforeSend($event, null)?->getRequest()['url']);
+    }
+
+    public function test_transaction_name_holds_no_token(): void
+    {
+        $event = Event::createEvent();
+        $event->setTransaction('/reset-password/'.str_repeat('a1', 32));
+        $this->assertSame('/reset-password/[token]', ScrubSentryEvent::beforeSend($event, null)?->getTransaction());
+
+        $event->setTransaction('/accomplishment-monitoring-report/{id}');
+        $this->assertSame('/accomplishment-monitoring-report/{id}', ScrubSentryEvent::beforeSend($event, null)?->getTransaction());
+    }
+
+    public function test_event_stack_trace_arguments_are_removed(): void
+    {
+        $event = Event::createEvent();
+        $event->setStacktrace(new Stacktrace([new Frame('store', 'app/X.php', 10, null, null, ['email' => self::EMAIL])]));
+
+        $this->assertSame([], ScrubSentryEvent::beforeSend($event, null)?->getStacktrace()?->getFrame(0)->getVars());
     }
 
     public function test_only_user_id_is_sent(): void

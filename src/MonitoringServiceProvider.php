@@ -52,8 +52,10 @@ class MonitoringServiceProvider extends ServiceProvider
             'data_collection' => null,
             'max_request_body_size' => 'never',
 
-            // Errors only.
+            // Errors only. Traces would also go out without the filter.
             'traces_sample_rate' => null,
+            'traces_sampler' => null,
+            'enable_tracing' => null,
             'profiles_sample_rate' => null,
             'enable_logs' => false,
             'enable_metrics' => false,

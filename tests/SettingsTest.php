@@ -32,7 +32,7 @@ class SettingsTest extends TestCase
     {
         // What a published config/sentry.php would bring in.
         config(['sentry' => ['dsn' => null, 'send_default_pii' => true, 'max_request_body_size' => 'always', 'data_collection' => ['user' => true],
-            'before_send' => null, 'breadcrumbs' => ['sql_bindings' => true, 'logs' => true], 'tracing' => ['views' => true]]]);
+            'before_send' => null, 'breadcrumbs' => ['sql_bindings' => true, 'logs' => true], 'tracing' => ['views' => true], 'traces_sampler' => 'app_sampler', 'enable_tracing' => true]]);
 
         foreach ($order as $provider) {
             $instance = new $provider($this->app);
@@ -118,6 +118,8 @@ class SettingsTest extends TestCase
         $this->assertFalse($config['breadcrumbs']['logs']);
         // Tracing would add headers to every outgoing request.
         $this->assertNull($config['traces_sample_rate']);
+        $this->assertNull($config['traces_sampler']);
+        $this->assertNotTrue($config['enable_tracing'] ?? null);
         $this->assertSame([], array_filter($config['tracing']));
     }
 }
